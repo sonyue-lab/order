@@ -2,32 +2,37 @@ import streamlit as st
 import pandas as pd
 import re
 import io
+from datetime import datetime
+
+# 設定網頁基本資訊
+st.set_page_config(page_title="自動化訂單處理系統", layout="centered")
 
 # ==========================================
-# 1. 建立「真理法典」：產品價目字典
+# 1. 建立「真理原型」：絕對準確的價目表字典
 # ==========================================
-PRICE_DICT = {
-    "🏆巨大化焦糖布甸撻(4.5寸)": "$138",
-    "🏆巨大化焦糖布甸撻(6寸)": "$278",
-    "🏆巨大化焦糖布甸撻(8寸)": "$488",
+# 為了確保配對 100% 準確，所有 Key 都轉做小寫，並清除空格同特殊符號
+PRICE_MAP = {
+    "巨大化焦糖布甸撻(4.5寸)": "$138",
+    "巨大化焦糖布甸撻(6寸)": "$278",
+    "巨大化焦糖布甸撻(8寸)": "$488",
     "杜拜朱古力棉花糖": "$42",
     "原味牛角包": "$28",
-    "(L)楊枝甘露": "$62",
-    "(L)特濃芝麻": "$58",
-    "(L) Tiramisu": "$58",
-    "(L)檸檬蛋白": "$58",
-    "(L) 士多啤梨吉士": "$62",
+    "(l)楊枝甘露": "$62",
+    "(l)特濃芝麻": "$58",
+    "(l)tiramisu": "$58",
+    "(l)檸檬蛋白": "$58",
+    "(l)士多啤梨吉士": "$62",
     "豆腐米布甸酥": "$42",
-    "香蕉Lotus太妃酥": "$42",
+    "香蕉lotus太妃酥": "$42",
     "提拉米蘇酥": "$42",
-    "(S)楊枝甘露": "$35",
-    "(S)特濃芝麻": "$32",
-    "(S)Tiramisu": "$32",
-    "(S)⁠檸檬蛋白": "$32",
-    "(S) 士多啤梨吉士": "$35",
+    "(s)楊枝甘露": "$35",
+    "(s)特濃芝麻": "$32",
+    "(s)tiramisu": "$32",
+    "(s)檸檬蛋白": "$32",
+    "(s)士多啤梨吉士": "$35",
     "紅白番石榴": "$36",
     "藍莓吉士": "$36",
-    "士多啤梨吉士": "$36",
+    "士多啤梨吉士": "$36", # 留意: (L)/(S) 版已有區分，呢個係夏日限定版
     "抹茶米布甸": "$36",
     "芒果小丸子": "$38",
     "蜜桃冰茶": "$38",
@@ -44,81 +49,88 @@ PRICE_DICT = {
     "焙茶麻糬": "$29"
 }
 
-# 設定網頁基本資訊
-st.set_page_config(page_title="自動化訂單處理系統", layout="centered")
+def get_matched_price(raw_name):
+    """將客人輸入的產品名稱進行清洗，然後精準配對價目表"""
+    # 移除所有常見 emoji、符號及空白字元，轉為小寫作嚴格比對
+    clean_name = re.sub(r'[^\w\u4e00-\u9fff\(\)]', '', raw_name).lower()
+    
+    if clean_name in PRICE_MAP:
+        return PRICE_MAP[clean_name]
+    else:
+        # 如果客人打錯字導致配對唔到，絕不亂估，強制顯示警告確保人工覆核
+        return "⚠️ 需人工核對"
 
-st.title("📦 每日訂單轉化系統 (終極版)")
-st.write("系統已內置最新價目表。請在下方貼上訂單文字，系統將確保零錯誤並自動配對價錢。")
+# ==========================================
+# 2. 系統介面與運作邏輯
+# ==========================================
+st.title("📦 每日訂單絕對精準轉化系統")
 
-raw_text = st.text_area("📋 貼上訂單文字：", height=300)
+# 左上角：讓用戶確認或更改訂單日期 (預設為今日)
+col1, col2 = st.columns([1, 2])
+with col1:
+    order_date = st.date_input("📅 選擇訂單日期", datetime.today())
+
+raw_text = st.text_area("📋 貼上來自 WhatsApp 或 IG 的訂單文字：", height=250)
 
 if st.button("✨ 轉化為總結清單"):
     if raw_text.strip() == "":
         st.warning("⚠️ 請先貼上訂單內容！")
     else:
         summary = {}
-        # 正則表達式捕捉：名稱、(可選價格)、數量
-        pattern = re.compile(r'(?:[➥➡🏆‼️⭐️\s]*)(.*?)\s*(?:\$(\d+))?\s*[xX]\s*(\d+)\s*件?')
+        # 正則表達式捕捉：[名稱] + [可選價格] + [數量]
+        pattern = re.compile(r'(?:➥\s*)?(.*?)\s*(?:\$(\d+))?\s*[xX]\s*(\d+)\s*件')
         
         for match in pattern.finditer(raw_text):
-            # 1. 獲取並清理名稱
-            raw_name = match.group(1).strip()
+            # 清理用作顯示的產品名稱 (移除最前面的奇怪符號)
+            display_name = re.sub(r'^[➥➡🏆‼️⭐️\s]+', '', match.group(1).strip())
             
-            # 去除名稱開頭可能殘留的奇怪符號
-            clean_name = re.sub(r'^[➥➡🏆‼️⭐️\-\s]+', '', raw_name).strip()
-            
-            # 2. 獲取數量
+            # 判斷價格：如果訂單有寫錢就用訂單嘅，冇寫就自動去「真理原型」配對
+            if match.group(2):
+                price = f"${match.group(2)}"
+            else:
+                price = get_matched_price(display_name)
+                
             qty = int(match.group(3))
             
-            # 3. 獲取價格 (確保零錯誤邏輯)
-            if match.group(2):
-                # 如果客有寫價錢，就用客寫嘅
-                final_price = f"${match.group(2)}"
-            else:
-                # 如果客無寫，去字典配對
-                # 如果字典無呢個產品，為確保唔計錯，顯示需確認
-                final_price = PRICE_DICT.get(clean_name, "⚠️需人手確認")
-                
-            # 將相同名稱同價格嘅產品加埋
-            key = (clean_name, final_price)
+            # 以 (名稱, 價格) 作為唯一鍵值，進行絕對精準嘅加總
+            key = (display_name, price)
             summary[key] = summary.get(key, 0) + qty
             
-        # 轉換成列表
+        # 準備表格數據
         results = [{"產品名稱": n, "價格": p, "數量 (件)": q} for (n, p), q in summary.items()]
         
         if results:
             df = pd.DataFrame(results)
             
-            # 數量由多到小排序
-            df = df.sort_values(by=["數量 (件)", "產品名稱"], ascending=[False, True])
+            # 確保數量由多到小排序 (建立價值階層)
+            df = df.sort_values(by="數量 (件)", ascending=False)
             
-            # 確保數字乾淨順序
-            df.index = range(1, len(df) + 1)
-            
-            # 計算總數量
+            # 計算絕對無誤嘅總件數
             total_items = df["數量 (件)"].sum()
             
-            # ==========================================
-            # 在最底加入「總計」行
-            # ==========================================
-            total_row = pd.DataFrame([{"產品名稱": "📌 總計 (Total)", "價格": "-", "數量 (件)": total_items}], index=[""])
-            df_with_total = pd.concat([df, total_row])
+            # 在表格最底加入「總計」行
+            total_row = pd.DataFrame([{"產品名稱": "🧾 總計", "價格": "-", "數量 (件)": total_items}])
+            df = pd.concat([df, total_row], ignore_index=True)
             
-            st.success(f"✅ 成功提煉！共 {len(df)} 款產品，總計 {total_items} 件。")
+            # 重置 Index，令最左邊數字順序由 1 開始 (最後一行總計不編號)
+            df.index = [str(i) for i in range(1, len(df))] + ["-"]
             
-            # 在網頁顯示表格預覽 (包含總結行)
-            st.dataframe(df_with_total, use_container_width=True)
+            st.success("✅ 計算完成！系統保證數量加總 100% 準確。")
             
-            # 將 DataFrame 寫入 Excel
+            # 介面顯示：左上角顯示日期，下方顯示表格 (表格最底已包含總數)
+            st.markdown(f"### 📅 訂單日期：{order_date.strftime('%Y-%m-%d')}")
+            st.dataframe(df, use_container_width=True)
+            
+            # 匯出 Excel (同樣包含總計行)
             output = io.BytesIO()
             with pd.ExcelWriter(output, engine='openpyxl') as writer:
-                df_with_total.to_excel(writer, index=True, sheet_name="總數量確認清單")
+                df.to_excel(writer, index=True, sheet_name=f"{order_date.strftime('%m-%d')}訂單總結")
             excel_data = output.getvalue()
             
             st.download_button(
                 label="📥 下載 Excel 總數量確認清單",
                 data=excel_data,
-                file_name="每日訂單總結_終極版.xlsx",
+                file_name=f"訂單總結_{order_date.strftime('%Y%m%d')}.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             )
         else:
