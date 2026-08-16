@@ -46,8 +46,7 @@ PRICE_MAP = {
     "抹茶麻糬": "$29",
     "焦糖布甸": "$29",
     "蒜香芝士": "$29",
-    "焙茶麻糬": "$29",
-    "獨立包裝": "$1"
+    "焙茶麻糬": "$29"
 }
 
 def get_matched_price(raw_name):
@@ -79,6 +78,10 @@ if st.button("✨ 轉化為總結清單"):
         for match in pattern.finditer(raw_text):
             display_name = re.sub(r'^[➥➡🏆‼️⭐️\s]+', '', match.group(1).strip())
             
+            # 如果產品名稱包含「獨立包裝」，直接略過不作處理
+            if "獨立包裝" in display_name:
+                continue
+            
             if match.group(2):
                 price = f"${match.group(2)}"
             else:
@@ -96,10 +99,10 @@ if st.button("✨ 轉化為總結清單"):
             
             df = df.sort_values(by="數量 (件)", ascending=False)
             
-            # 排除「獨立包裝」計算總件數
-            total_items = df[~df["產品名稱"].str.contains("獨立包裝", na=False)]["數量 (件)"].sum()
+            # 計算總件數 (因為獨立包裝已在源頭被略過，所以直接 sum 即可)
+            total_items = df["數量 (件)"].sum()
             
-            total_row = pd.DataFrame([{"產品名稱": "🧾 總計 (不含獨立包裝)", "價格": "-", "數量 (件)": total_items}])
+            total_row = pd.DataFrame([{"產品名稱": "🧾 總計", "價格": "-", "數量 (件)": total_items}])
             df = pd.concat([df, total_row], ignore_index=True)
             
             df.index = [str(i) for i in range(1, len(df))] + ["-"]
@@ -116,13 +119,9 @@ if st.button("✨ 轉化為總結清單"):
             with pd.ExcelWriter(output, engine='openpyxl') as writer:
                 df.to_excel(writer, index=True, sheet_name=sheet_name)
                 
-                # 取得 openpyxl 的 worksheet 物件
                 worksheet = writer.sheets[sheet_name]
-                
-                # 設定字體樣式
                 custom_font = Font(name="HP Simplified Jpan Light", size=11)
                 
-                # 套用到每一個儲存格
                 for row in worksheet.iter_rows():
                     for cell in row:
                         cell.font = custom_font
@@ -136,4 +135,4 @@ if st.button("✨ 轉化為總結清單"):
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             )
         else:
-            st.error("❌ 找不到符合格式的訂單，請檢查文字內容。")
+            st.error("❌ 找不到符合格式的訂單（或只有獨立包裝），請檢查文字內容。")
