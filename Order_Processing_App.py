@@ -3,6 +3,7 @@ import pandas as pd
 import re
 import io
 from datetime import datetime
+from openpyxl.styles import Font
 
 # 設定網頁基本資訊
 st.set_page_config(page_title="自動化訂單處理系統", layout="centered")
@@ -10,7 +11,6 @@ st.set_page_config(page_title="自動化訂單處理系統", layout="centered")
 # ==========================================
 # 1. 建立「真理原型」：絕對準確的價目表字典
 # ==========================================
-# 為了確保配對 100% 準確，所有 Key 都轉做小寫，並清除空格同特殊符號
 PRICE_MAP = {
     "巨大化焦糖布甸撻(4.5寸)": "$138",
     "巨大化焦糖布甸撻(6寸)": "$278",
@@ -32,7 +32,7 @@ PRICE_MAP = {
     "(s)士多啤梨吉士": "$35",
     "紅白番石榴": "$36",
     "藍莓吉士": "$36",
-    "士多啤梨吉士": "$36", # 留意: (L)/(S) 版已有區分，呢個係夏日限定版
+    "士多啤梨吉士": "$36", 
     "抹茶米布甸": "$36",
     "芒果小丸子": "$38",
     "蜜桃冰茶": "$38",
@@ -46,18 +46,16 @@ PRICE_MAP = {
     "抹茶麻糬": "$29",
     "焦糖布甸": "$29",
     "蒜香芝士": "$29",
-    "焙茶麻糬": "$29"
+    "焙茶麻糬": "$29",
+    "獨立包裝": "$1"
 }
 
 def get_matched_price(raw_name):
-    """將客人輸入的產品名稱進行清洗，然後精準配對價目表"""
-    # 移除所有常見 emoji、符號及空白字元，轉為小寫作嚴格比對
     clean_name = re.sub(r'[^\w\u4e00-\u9fff\(\)]', '', raw_name).lower()
     
     if clean_name in PRICE_MAP:
         return PRICE_MAP[clean_name]
     else:
-        # 如果客人打錯字導致配對唔到，絕不亂估，強制顯示警告確保人工覆核
         return "⚠️ 需人工核對"
 
 # ==========================================
@@ -65,7 +63,6 @@ def get_matched_price(raw_name):
 # ==========================================
 st.title("📦 每日訂單絕對精準轉化系統")
 
-# 左上角：讓用戶確認或更改訂單日期 (預設為今日)
 col1, col2 = st.columns([1, 2])
 with col1:
     order_date = st.date_input("📅 選擇訂單日期", datetime.today())
@@ -77,14 +74,11 @@ if st.button("✨ 轉化為總結清單"):
         st.warning("⚠️ 請先貼上訂單內容！")
     else:
         summary = {}
-        # 正則表達式捕捉：[名稱] + [可選價格] + [數量]
         pattern = re.compile(r'(?:➥\s*)?(.*?)\s*(?:\$(\d+))?\s*[xX]\s*(\d+)\s*件')
         
         for match in pattern.finditer(raw_text):
-            # 清理用作顯示的產品名稱 (移除最前面的奇怪符號)
             display_name = re.sub(r'^[➥➡🏆‼️⭐️\s]+', '', match.group(1).strip())
             
-            # 判斷價格：如果訂單有寫錢就用訂單嘅，冇寫就自動去「真理原型」配對
             if match.group(2):
                 price = f"${match.group(2)}"
             else:
@@ -92,39 +86,47 @@ if st.button("✨ 轉化為總結清單"):
                 
             qty = int(match.group(3))
             
-            # 以 (名稱, 價格) 作為唯一鍵值，進行絕對精準嘅加總
             key = (display_name, price)
             summary[key] = summary.get(key, 0) + qty
             
-        # 準備表格數據
         results = [{"產品名稱": n, "價格": p, "數量 (件)": q} for (n, p), q in summary.items()]
         
         if results:
             df = pd.DataFrame(results)
             
-            # 確保數量由多到小排序 (建立價值階層)
             df = df.sort_values(by="數量 (件)", ascending=False)
             
-            # 計算絕對無誤嘅總件數
-            total_items = df["數量 (件)"].sum()
+            # 排除「獨立包裝」計算總件數
+            total_items = df[~df["產品名稱"].str.contains("獨立包裝", na=False)]["數量 (件)"].sum()
             
-            # 在表格最底加入「總計」行
-            total_row = pd.DataFrame([{"產品名稱": "🧾 總計", "價格": "-", "數量 (件)": total_items}])
+            total_row = pd.DataFrame([{"產品名稱": "🧾 總計 (不含獨立包裝)", "價格": "-", "數量 (件)": total_items}])
             df = pd.concat([df, total_row], ignore_index=True)
             
-            # 重置 Index，令最左邊數字順序由 1 開始 (最後一行總計不編號)
             df.index = [str(i) for i in range(1, len(df))] + ["-"]
             
             st.success("✅ 計算完成！系統保證數量加總 100% 準確。")
             
-            # 介面顯示：左上角顯示日期，下方顯示表格 (表格最底已包含總數)
             st.markdown(f"### 📅 訂單日期：{order_date.strftime('%Y-%m-%d')}")
             st.dataframe(df, use_container_width=True)
             
-            # 匯出 Excel (同樣包含總計行)
+            # 匯出 Excel 並設定字型
             output = io.BytesIO()
+            sheet_name = f"{order_date.strftime('%m-%d')}訂單總結"
+            
             with pd.ExcelWriter(output, engine='openpyxl') as writer:
-                df.to_excel(writer, index=True, sheet_name=f"{order_date.strftime('%m-%d')}訂單總結")
+                df.to_excel(writer, index=True, sheet_name=sheet_name)
+                
+                # 取得 openpyxl 的 worksheet 物件
+                worksheet = writer.sheets[sheet_name]
+                
+                # 設定字體樣式
+                custom_font = Font(name="HP Simplified Jpan Light", size=11)
+                
+                # 套用到每一個儲存格
+                for row in worksheet.iter_rows():
+                    for cell in row:
+                        cell.font = custom_font
+
             excel_data = output.getvalue()
             
             st.download_button(
