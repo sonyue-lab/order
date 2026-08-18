@@ -78,8 +78,9 @@ if st.button("✨ 轉化為總結清單"):
         for match in pattern.finditer(raw_text):
             display_name = re.sub(r'^[➥➡🏆‼️⭐️\s]+', '', match.group(1).strip())
             
-            # 如果產品名稱包含「獨立包裝」，直接略過不作處理
-            if "獨立包裝" in display_name:
+            # 將名稱轉做小寫方便比對，如果包含「獨立包裝」、「thank you」或「插牌」，直接略過
+            display_name_lower = display_name.lower()
+            if "獨立包裝" in display_name or "thank you" in display_name_lower or "插牌" in display_name:
                 continue
             
             if match.group(2):
@@ -99,7 +100,7 @@ if st.button("✨ 轉化為總結清單"):
             
             df = df.sort_values(by="數量 (件)", ascending=False)
             
-            # 計算總件數 (因為獨立包裝已在源頭被略過，所以直接 sum 即可)
+            # 計算總件數 (雜訊已在源頭過濾)
             total_items = df["數量 (件)"].sum()
             
             total_row = pd.DataFrame([{"產品名稱": "🧾 總計", "價格": "-", "數量 (件)": total_items}])
@@ -135,4 +136,4 @@ if st.button("✨ 轉化為總結清單"):
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             )
         else:
-            st.error("❌ 找不到符合格式的訂單（或只有獨立包裝），請檢查文字內容。")
+            st.error("❌ 找不到符合格式的產品訂單，請檢查文字內容。")
