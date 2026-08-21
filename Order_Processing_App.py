@@ -78,9 +78,9 @@ if st.button("✨ 轉化為總結清單"):
         for match in pattern.finditer(raw_text):
             display_name = re.sub(r'^[➥➡🏆‼️⭐️\s]+', '', match.group(1).strip())
             
-            # 將名稱轉做小寫方便比對，如果包含「獨立包裝」、「thank you」或「插牌」，直接略過
+            # 將名稱轉做小寫方便比對，攔截所有雜訊配件
             display_name_lower = display_name.lower()
-            if "獨立包裝" in display_name or "thank you" in display_name_lower or "插牌" in display_name:
+            if any(keyword in display_name_lower for keyword in ["獨立包裝", "thank you", "插牌", "朱古力牌", "蠟燭"]):
                 continue
             
             if match.group(2):
