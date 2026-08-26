@@ -9,7 +9,7 @@ from openpyxl.styles import Font, Alignment
 st.set_page_config(page_title="自動化訂單處理系統", layout="centered")
 
 # ==========================================
-# 1. 建立「真理原型」：絕對準確的價目表字典 (已轉化為純數字以消除 Excel 綠色三角)
+# 1. 建立「真理原型」：絕對準確的價目表字典 (純數字)
 # ==========================================
 PRICE_MAP = {
     "巨大化焦糖布甸撻(4.5寸)": 138,
@@ -71,24 +71,33 @@ if st.button("✨ 轉化並生成報表與 WhatsApp 格式"):
     if raw_text.strip() == "":
         st.warning("⚠️ 請先貼上訂單內容！")
     else:
-        # --- A. 處理 WhatsApp 專用排版 (淨化陰影與加分隔線) ---
+        # --- A. 處理 WhatsApp 專用排版 (淨化 Google Sheet 陰影與加分隔線) ---
         clean_text = raw_text.strip()
-        # 移除跨平台複製產生的頭尾引號
-        if clean_text.startswith('"') and clean_text.endswith('"'):
-            clean_text = clean_text[1:-1]
-        # 修復內部雙重引號
-        clean_text = clean_text.replace('""', '"')
-        # 先清除已有的分隔線，避免重複
+        
+        # 1. 徹底清除 Google Sheet 跨行複製所產生的雙引號雜訊
+        clean_text = re.sub(r'^"|"$', '', clean_text) # 移除最頭最尾嘅引號
+        clean_text = clean_text.replace('"\n"', '\n') # 移除兩個訂單之間連住嘅引號
+        clean_text = clean_text.replace('""', '"')    # 修復內部被 double 咗嘅引號
+        
+        # 2. 先清除已有的分隔線，避免重複畫線
         clean_text = re.sub(r'-{10,}\n?', '', clean_text)
         
         date_prefix = f"{order_date.day}/{order_date.month}"
         formatted_lines = []
+        
+        # 3. 逐行掃描，精準辨認新訂單開頭
         for line in clean_text.split('\n'):
-            # 如果偵測到新訂單的開頭 (例如 27/8)，就在上面加一條線
+            # 如果嗰行得返一個引號 (Google sheet 殘餘物)，直接無視
+            if line.strip() == '"':
+                continue
+                
+            # 如果偵測到新訂單的開頭 (例如 27/8 開頭)，就在上面加一條線
             if re.match(r'^\d{1,2}/\d{1,2}', line.strip()):
                 formatted_lines.append("-------------------------------------")
+                
             formatted_lines.append(line)
             
+        # 組合最終完美排版文字 (頂部標題 + 內容 + 底部收尾線)
         formatted_wa_text = f"{date_prefix} Order\n" + "\n".join(formatted_lines) + "\n-------------------------------------"
         
         # --- B. 處理數據統計 (Excel 核心運算) ---
@@ -96,14 +105,13 @@ if st.button("✨ 轉化並生成報表與 WhatsApp 格式"):
         pattern = re.compile(r'(?:➥\s*)?(.*?)\s*(?:\$(\d+))?\s*[xX]\s*(\d+)\s*件')
         
         for match in pattern.finditer(clean_text):
-            display_name = re.sub(r'^[➥➡🏆‼️⭐️\s]+', '', match.group(1).strip())
+            display_name = re.sub(r'^[➥➡🏆‼️⭐️🚩🧩\s]+', '', match.group(1).strip())
             
             # 過濾雜訊
             display_name_lower = display_name.lower()
             if any(keyword in display_name_lower for keyword in ["獨立包裝", "thank you", "插牌", "朱古力牌", "蠟燭"]):
                 continue
             
-            # 價格轉為 Integer 處理，避免 Excel 文字警告
             if match.group(2):
                 price = int(match.group(2))
             else:
@@ -138,25 +146,20 @@ if st.button("✨ 轉化並生成報表與 WhatsApp 格式"):
             sheet_name = f"{order_date.strftime('%m-%d')}訂單總結"
             
             with pd.ExcelWriter(output, engine='openpyxl') as writer:
-                # startrow=1 留空第一行用作顯示日期
                 df.to_excel(writer, index=True, startrow=1, sheet_name=sheet_name)
                 worksheet = writer.sheets[sheet_name]
                 
-                # 在「產品名稱」上方 (B1 儲存格) 加上訂單日子
                 worksheet['B1'] = f"{date_prefix} Order"
                 worksheet['B1'].font = Font(name="HP Simplified Jpan Light", size=12, bold=True)
                 worksheet['B1'].alignment = Alignment(horizontal='center')
                 
                 custom_font = Font(name="HP Simplified Jpan Light", size=11)
                 
-                # 全表格式化：字體、價格置中、數字格式化 ($)
                 for row in worksheet.iter_rows(min_row=2, max_row=worksheet.max_row, min_col=1, max_col=4):
                     for cell in row:
                         cell.font = custom_font
-                        # C列為「價格」列
                         if cell.column == 3: 
                             cell.alignment = Alignment(horizontal='center')
-                            # 如果價格係真實數字，就加上 Excel $ 格式，徹底消滅綠色小三角
                             if isinstance(cell.value, (int, float)):
                                 cell.number_format = '"$"#,##0'
                                 
