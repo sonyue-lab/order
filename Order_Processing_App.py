@@ -74,18 +74,15 @@ if st.button("✨ 轉化並生成報表與 WhatsApp 格式"):
         # --- A. 處理 WhatsApp 專用排版 ---
         clean_text = raw_text.strip()
         
-        # 1. 徹底清除 Google Sheet 跨行複製所產生的雙引號雜訊
         clean_text = re.sub(r'^"|"$', '', clean_text)
         clean_text = clean_text.replace('"\n"', '\n')
         clean_text = clean_text.replace('""', '"')
         
-        # 2. 先清除已有的分隔線，避免重複畫線
         clean_text = re.sub(r'-{10,}\n?', '', clean_text)
         
         date_prefix = f"{order_date.day}/{order_date.month}"
         formatted_lines = []
         
-        # 3. 逐行掃描，精準辨認新訂單開頭
         for line in clean_text.split('\n'):
             if line.strip() == '"':
                 continue
@@ -127,34 +124,43 @@ if st.button("✨ 轉化並生成報表與 WhatsApp 格式"):
             total_row = pd.DataFrame([{"產品名稱": "🧾 總計", "價格": "-", "數量 (件)": total_items}])
             df = pd.concat([df, total_row], ignore_index=True)
             
-            # --- C. 匯出極致格式化 Excel (已移除 Index) ---
+            # --- C. 匯出極致格式化 Excel ---
             output = io.BytesIO()
             sheet_name = f"{order_date.strftime('%m-%d')}訂單總結"
             
             with pd.ExcelWriter(output, engine='openpyxl') as writer:
-                # index=False 去除最左方數字，startrow=1 預留第一行
                 df.to_excel(writer, index=False, startrow=1, sheet_name=sheet_name)
                 worksheet = writer.sheets[sheet_name]
                 
-                # 在左上角 A1 加上訂單日子，靠左對齊並設定字型
-                worksheet['A1'] = f"{date_prefix} Order"
-                worksheet['A1'].font = Font(name="HP Simplified Jpan Light", size=11, bold=True)
+                # A1 輸出純日期格式，無粗體，靠左
+                worksheet['A1'] = f"{order_date.day}/{order_date.month}/{order_date.year}"
+                worksheet['A1'].font = Font(name="HP Simplified Jpan Light", size=11, bold=False)
                 worksheet['A1'].alignment = Alignment(horizontal='left')
                 
                 custom_font = Font(name="HP Simplified Jpan Light", size=11)
                 
-                # 重新定位：因為冇咗 Index，而家欄位係 1:名稱, 2:價格, 3:數量
+                # 內容格式化
                 for row in worksheet.iter_rows(min_row=2, max_row=worksheet.max_row, min_col=1, max_col=3):
                     for cell in row:
                         cell.font = custom_font
-                        if cell.column == 2:  # B列為「價格」列
+                        if cell.column == 2:  
                             cell.alignment = Alignment(horizontal='center')
                             if isinstance(cell.value, (int, float)):
                                 cell.number_format = '"$"#,##0'
+                
+                # 自動計算並調整 A 欄 (產品名稱) 嘅欄闊
+                max_length = 0
+                for cell in worksheet['A']:
+                    try:
+                        # 中文字元較闊，所以將字數乘大約 2.2 倍作為欄闊基準
+                        if len(str(cell.value)) > max_length:
+                            max_length = len(str(cell.value))
+                    except:
+                        pass
+                worksheet.column_dimensions['A'].width = max_length * 2.2
                                 
             excel_data = output.getvalue()
             
-            # 在網頁顯示時，亦隱藏 Index 令預覽更乾淨
             st.success("✅ 計算與排版完成！")
             st.markdown("### 📱 WhatsApp 專用格式 (已自動清理引號及加入分隔線)")
             st.code(formatted_wa_text, language='text')
