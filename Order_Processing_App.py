@@ -3,59 +3,58 @@ import pandas as pd
 import re
 import io
 from datetime import datetime
-from openpyxl.styles import Font
+from openpyxl.styles import Font, Alignment
 
 # 設定網頁基本資訊
 st.set_page_config(page_title="自動化訂單處理系統", layout="centered")
 
 # ==========================================
-# 1. 建立「真理原型」：絕對準確的價目表字典
+# 1. 建立「真理原型」：絕對準確的價目表字典 (已轉化為純數字以消除 Excel 綠色三角)
 # ==========================================
 PRICE_MAP = {
-    "巨大化焦糖布甸撻(4.5寸)": "$138",
-    "巨大化焦糖布甸撻(6寸)": "$278",
-    "巨大化焦糖布甸撻(8寸)": "$488",
-    "杜拜朱古力棉花糖": "$42",
-    "原味牛角包": "$28",
-    "(l)楊枝甘露": "$62",
-    "(l)特濃芝麻": "$58",
-    "(l)tiramisu": "$58",
-    "(l)檸檬蛋白": "$58",
-    "(l)士多啤梨吉士": "$62",
-    "豆腐米布甸酥": "$42",
-    "香蕉lotus太妃酥": "$42",
-    "提拉米蘇酥": "$42",
-    "(s)楊枝甘露": "$35",
-    "(s)特濃芝麻": "$32",
-    "(s)tiramisu": "$32",
-    "(s)檸檬蛋白": "$32",
-    "(s)士多啤梨吉士": "$35",
-    "紅白番石榴": "$36",
-    "藍莓吉士": "$36",
-    "士多啤梨吉士": "$36", 
-    "抹茶米布甸": "$36",
-    "芒果小丸子": "$38",
-    "蜜桃冰茶": "$38",
-    "奶蓋鐵觀音": "$32",
-    "泰式奶茶麻糬": "$32",
-    "杜拜朱古力": "$42",
-    "三重開心果": "$35",
-    "開心果麻糬": "$29",
-    "朱古力麻糬": "$29",
-    "芝士麻糬": "$27",
-    "抹茶麻糬": "$29",
-    "焦糖布甸": "$29",
-    "蒜香芝士": "$29",
-    "焙茶麻糬": "$29"
+    "巨大化焦糖布甸撻(4.5寸)": 138,
+    "巨大化焦糖布甸撻(6寸)": 278,
+    "巨大化焦糖布甸撻(8寸)": 488,
+    "杜拜朱古力棉花糖": 42,
+    "原味牛角包": 28,
+    "(l)楊枝甘露": 62,
+    "(l)特濃芝麻": 58,
+    "(l)tiramisu": 58,
+    "(l)檸檬蛋白": 58,
+    "(l)士多啤梨吉士": 62,
+    "豆腐米布甸酥": 42,
+    "香蕉lotus太妃酥": 42,
+    "提拉米蘇酥": 42,
+    "(s)楊枝甘露": 35,
+    "(s)特濃芝麻": 32,
+    "(s)tiramisu": 32,
+    "(s)檸檬蛋白": 32,
+    "(s)士多啤梨吉士": 35,
+    "紅白番石榴": 36,
+    "藍莓吉士": 36,
+    "士多啤梨吉士": 36, 
+    "抹茶米布甸": 36,
+    "芒果小丸子": 38,
+    "蜜桃冰茶": 38,
+    "奶蓋鐵觀音": 32,
+    "泰式奶茶麻糬": 32,
+    "杜拜朱古力": 42,
+    "三重開心果": 35,
+    "開心果麻糬": 29,
+    "朱古力麻糬": 29,
+    "芝士麻糬": 27,
+    "抹茶麻糬": 29,
+    "焦糖布甸": 29,
+    "蒜香芝士": 29,
+    "焙茶麻糬": 29
 }
 
 def get_matched_price(raw_name):
     clean_name = re.sub(r'[^\w\u4e00-\u9fff\(\)]', '', raw_name).lower()
-    
     if clean_name in PRICE_MAP:
         return PRICE_MAP[clean_name]
     else:
-        return "⚠️ 需人工核對"
+        return "⚠️ 需核對"
 
 # ==========================================
 # 2. 系統介面與運作邏輯
@@ -66,30 +65,51 @@ col1, col2 = st.columns([1, 2])
 with col1:
     order_date = st.date_input("📅 選擇訂單日期", datetime.today())
 
-raw_text = st.text_area("📋 貼上來自 WhatsApp 或 IG 的訂單文字：", height=250)
+raw_text = st.text_area("📋 貼上來自 Google Sheet 的原始訂單文字：", height=200)
 
-if st.button("✨ 轉化為總結清單"):
+if st.button("✨ 轉化並生成報表與 WhatsApp 格式"):
     if raw_text.strip() == "":
         st.warning("⚠️ 請先貼上訂單內容！")
     else:
+        # --- A. 處理 WhatsApp 專用排版 (淨化陰影與加分隔線) ---
+        clean_text = raw_text.strip()
+        # 移除跨平台複製產生的頭尾引號
+        if clean_text.startswith('"') and clean_text.endswith('"'):
+            clean_text = clean_text[1:-1]
+        # 修復內部雙重引號
+        clean_text = clean_text.replace('""', '"')
+        # 先清除已有的分隔線，避免重複
+        clean_text = re.sub(r'-{10,}\n?', '', clean_text)
+        
+        date_prefix = f"{order_date.day}/{order_date.month}"
+        formatted_lines = []
+        for line in clean_text.split('\n'):
+            # 如果偵測到新訂單的開頭 (例如 27/8)，就在上面加一條線
+            if re.match(r'^\d{1,2}/\d{1,2}', line.strip()):
+                formatted_lines.append("-------------------------------------")
+            formatted_lines.append(line)
+            
+        formatted_wa_text = f"{date_prefix} Order\n" + "\n".join(formatted_lines) + "\n-------------------------------------"
+        
+        # --- B. 處理數據統計 (Excel 核心運算) ---
         summary = {}
         pattern = re.compile(r'(?:➥\s*)?(.*?)\s*(?:\$(\d+))?\s*[xX]\s*(\d+)\s*件')
         
-        for match in pattern.finditer(raw_text):
+        for match in pattern.finditer(clean_text):
             display_name = re.sub(r'^[➥➡🏆‼️⭐️\s]+', '', match.group(1).strip())
             
-            # 將名稱轉做小寫方便比對，攔截所有雜訊配件
+            # 過濾雜訊
             display_name_lower = display_name.lower()
             if any(keyword in display_name_lower for keyword in ["獨立包裝", "thank you", "插牌", "朱古力牌", "蠟燭"]):
                 continue
             
+            # 價格轉為 Integer 處理，避免 Excel 文字警告
             if match.group(2):
-                price = f"${match.group(2)}"
+                price = int(match.group(2))
             else:
                 price = get_matched_price(display_name)
                 
             qty = int(match.group(3))
-            
             key = (display_name, price)
             summary[key] = summary.get(key, 0) + qty
             
@@ -97,40 +117,53 @@ if st.button("✨ 轉化為總結清單"):
         
         if results:
             df = pd.DataFrame(results)
-            
             df = df.sort_values(by="數量 (件)", ascending=False)
             
-            # 計算總件數 (雜訊已在源頭過濾)
             total_items = df["數量 (件)"].sum()
-            
             total_row = pd.DataFrame([{"產品名稱": "🧾 總計", "價格": "-", "數量 (件)": total_items}])
             df = pd.concat([df, total_row], ignore_index=True)
-            
             df.index = [str(i) for i in range(1, len(df))] + ["-"]
             
-            st.success("✅ 計算完成！系統保證數量加總 100% 準確。")
+            st.success("✅ 計算與排版完成！")
             
-            st.markdown(f"### 📅 訂單日期：{order_date.strftime('%Y-%m-%d')}")
+            # 顯示可直接 Copy 嘅 WhatsApp 文字區塊
+            st.markdown("### 📱 WhatsApp 專用格式 (已自動清理引號及加入分隔線)")
+            st.code(formatted_wa_text, language='text')
+            
+            st.markdown(f"### 📅 數據預覽：")
             st.dataframe(df, use_container_width=True)
             
-            # 匯出 Excel 並設定字型
+            # --- C. 匯出極致格式化 Excel ---
             output = io.BytesIO()
             sheet_name = f"{order_date.strftime('%m-%d')}訂單總結"
             
             with pd.ExcelWriter(output, engine='openpyxl') as writer:
-                df.to_excel(writer, index=True, sheet_name=sheet_name)
-                
+                # startrow=1 留空第一行用作顯示日期
+                df.to_excel(writer, index=True, startrow=1, sheet_name=sheet_name)
                 worksheet = writer.sheets[sheet_name]
+                
+                # 在「產品名稱」上方 (B1 儲存格) 加上訂單日子
+                worksheet['B1'] = f"{date_prefix} Order"
+                worksheet['B1'].font = Font(name="HP Simplified Jpan Light", size=12, bold=True)
+                worksheet['B1'].alignment = Alignment(horizontal='center')
+                
                 custom_font = Font(name="HP Simplified Jpan Light", size=11)
                 
-                for row in worksheet.iter_rows():
+                # 全表格式化：字體、價格置中、數字格式化 ($)
+                for row in worksheet.iter_rows(min_row=2, max_row=worksheet.max_row, min_col=1, max_col=4):
                     for cell in row:
                         cell.font = custom_font
-
+                        # C列為「價格」列
+                        if cell.column == 3: 
+                            cell.alignment = Alignment(horizontal='center')
+                            # 如果價格係真實數字，就加上 Excel $ 格式，徹底消滅綠色小三角
+                            if isinstance(cell.value, (int, float)):
+                                cell.number_format = '"$"#,##0'
+                                
             excel_data = output.getvalue()
             
             st.download_button(
-                label="📥 下載 Excel 總數量確認清單",
+                label="📥 下載完美排版 Excel 總數量確認清單",
                 data=excel_data,
                 file_name=f"訂單總結_{order_date.strftime('%Y%m%d')}.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
