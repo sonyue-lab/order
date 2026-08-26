@@ -71,13 +71,13 @@ if st.button("✨ 轉化並生成報表與 WhatsApp 格式"):
     if raw_text.strip() == "":
         st.warning("⚠️ 請先貼上訂單內容！")
     else:
-        # --- A. 處理 WhatsApp 專用排版 (淨化 Google Sheet 陰影與加分隔線) ---
+        # --- A. 處理 WhatsApp 專用排版 ---
         clean_text = raw_text.strip()
         
         # 1. 徹底清除 Google Sheet 跨行複製所產生的雙引號雜訊
-        clean_text = re.sub(r'^"|"$', '', clean_text) # 移除最頭最尾嘅引號
-        clean_text = clean_text.replace('"\n"', '\n') # 移除兩個訂單之間連住嘅引號
-        clean_text = clean_text.replace('""', '"')    # 修復內部被 double 咗嘅引號
+        clean_text = re.sub(r'^"|"$', '', clean_text)
+        clean_text = clean_text.replace('"\n"', '\n')
+        clean_text = clean_text.replace('""', '"')
         
         # 2. 先清除已有的分隔線，避免重複畫線
         clean_text = re.sub(r'-{10,}\n?', '', clean_text)
@@ -87,27 +87,23 @@ if st.button("✨ 轉化並生成報表與 WhatsApp 格式"):
         
         # 3. 逐行掃描，精準辨認新訂單開頭
         for line in clean_text.split('\n'):
-            # 如果嗰行得返一個引號 (Google sheet 殘餘物)，直接無視
             if line.strip() == '"':
                 continue
                 
-            # 如果偵測到新訂單的開頭 (例如 27/8 開頭)，就在上面加一條線
             if re.match(r'^\d{1,2}/\d{1,2}', line.strip()):
                 formatted_lines.append("-------------------------------------")
                 
             formatted_lines.append(line)
             
-        # 組合最終完美排版文字 (頂部標題 + 內容 + 底部收尾線)
         formatted_wa_text = f"{date_prefix} Order\n" + "\n".join(formatted_lines) + "\n-------------------------------------"
         
-        # --- B. 處理數據統計 (Excel 核心運算) ---
+        # --- B. 處理數據統計 ---
         summary = {}
         pattern = re.compile(r'(?:➥\s*)?(.*?)\s*(?:\$(\d+))?\s*[xX]\s*(\d+)\s*件')
         
         for match in pattern.finditer(clean_text):
             display_name = re.sub(r'^[➥➡🏆‼️⭐️🚩🧩\s]+', '', match.group(1).strip())
             
-            # 過濾雜訊
             display_name_lower = display_name.lower()
             if any(keyword in display_name_lower for keyword in ["獨立包裝", "thank you", "插牌", "朱古力牌", "蠟燭"]):
                 continue
@@ -130,40 +126,41 @@ if st.button("✨ 轉化並生成報表與 WhatsApp 格式"):
             total_items = df["數量 (件)"].sum()
             total_row = pd.DataFrame([{"產品名稱": "🧾 總計", "價格": "-", "數量 (件)": total_items}])
             df = pd.concat([df, total_row], ignore_index=True)
-            df.index = [str(i) for i in range(1, len(df))] + ["-"]
             
-            st.success("✅ 計算與排版完成！")
-            
-            # 顯示可直接 Copy 嘅 WhatsApp 文字區塊
-            st.markdown("### 📱 WhatsApp 專用格式 (已自動清理引號及加入分隔線)")
-            st.code(formatted_wa_text, language='text')
-            
-            st.markdown(f"### 📅 數據預覽：")
-            st.dataframe(df, use_container_width=True)
-            
-            # --- C. 匯出極致格式化 Excel ---
+            # --- C. 匯出極致格式化 Excel (已移除 Index) ---
             output = io.BytesIO()
             sheet_name = f"{order_date.strftime('%m-%d')}訂單總結"
             
             with pd.ExcelWriter(output, engine='openpyxl') as writer:
-                df.to_excel(writer, index=True, startrow=1, sheet_name=sheet_name)
+                # index=False 去除最左方數字，startrow=1 預留第一行
+                df.to_excel(writer, index=False, startrow=1, sheet_name=sheet_name)
                 worksheet = writer.sheets[sheet_name]
                 
-                worksheet['B1'] = f"{date_prefix} Order"
-                worksheet['B1'].font = Font(name="HP Simplified Jpan Light", size=12, bold=True)
-                worksheet['B1'].alignment = Alignment(horizontal='center')
+                # 在左上角 A1 加上訂單日子，靠左對齊並設定字型
+                worksheet['A1'] = f"{date_prefix} Order"
+                worksheet['A1'].font = Font(name="HP Simplified Jpan Light", size=11, bold=True)
+                worksheet['A1'].alignment = Alignment(horizontal='left')
                 
                 custom_font = Font(name="HP Simplified Jpan Light", size=11)
                 
-                for row in worksheet.iter_rows(min_row=2, max_row=worksheet.max_row, min_col=1, max_col=4):
+                # 重新定位：因為冇咗 Index，而家欄位係 1:名稱, 2:價格, 3:數量
+                for row in worksheet.iter_rows(min_row=2, max_row=worksheet.max_row, min_col=1, max_col=3):
                     for cell in row:
                         cell.font = custom_font
-                        if cell.column == 3: 
+                        if cell.column == 2:  # B列為「價格」列
                             cell.alignment = Alignment(horizontal='center')
                             if isinstance(cell.value, (int, float)):
                                 cell.number_format = '"$"#,##0'
                                 
             excel_data = output.getvalue()
+            
+            # 在網頁顯示時，亦隱藏 Index 令預覽更乾淨
+            st.success("✅ 計算與排版完成！")
+            st.markdown("### 📱 WhatsApp 專用格式 (已自動清理引號及加入分隔線)")
+            st.code(formatted_wa_text, language='text')
+            
+            st.markdown(f"### 📅 數據預覽：")
+            st.dataframe(df, use_container_width=True, hide_index=True)
             
             st.download_button(
                 label="📥 下載完美排版 Excel 總數量確認清單",
