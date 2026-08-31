@@ -90,40 +90,47 @@ if raw_text.strip():
     date_prefix = f"{current_date_obj.day}/{current_date_obj.month}"
     formatted_lines = []
     for line in clean_wa_text.split('\n'):
-        if line.strip() == '"':
+        l_stripped = line.strip().strip('"').strip()
+        if not l_stripped:
             continue
-        if re.match(r'^\d{1,2}/\d{1,2}', line.strip()):
+        if re.match(r'^\d{1,2}/\d{1,2}', l_stripped):
             formatted_lines.append("-------------------------------------")
-        formatted_lines.append(line)
+        formatted_lines.append(l_stripped)
         
     formatted_wa_text = f"{date_prefix} Order\n" + "\n".join(formatted_lines) + "\n-------------------------------------"
     
     # --- B. 嚴謹解析每行生產件數 ---
     summary = {}
     
-    # 必須忽略的非生產行關鍵字
     ignore_keywords = [
         "出貨時間", "預計到達", "地址", "取貨人姓名", "電話", "whatsapp", 
         "取貨方式", "自取地點", "停車場費", "thank you", "插牌", "獨立包裝", 
         "朱古力牌", "蠟燭", "套餐以外", "放一盒", "總計"
     ]
     
-    pattern = re.compile(r'(?:➥\s*)?(.*?)(?:\$(\d+[\d,]*))?\s*[xX*×\s]\s*(\d+)\s*(?:件|個)?')
+    # 嚴格規則：品名 (可選價格) x 數量 件/個
+    item_pattern = re.compile(r'^(?:➥\s*)?(.*?)(?:\$(\d+[\d,]*))?\s*[xX*×]\s*(\d+)\s*(?:件|個)?$')
     
     for line in clean_text.split('\n'):
-        line_str = line.strip()
-        if not line_str or line_str.startswith("=") or line_str.startswith("-") or line_str == '"':
+        # 清理每行前後的多餘引號與空白
+        line_str = line.strip().strip('"').strip()
+        if not line_str or line_str.startswith("=") or line_str.startswith("-"):
             continue
             
+        # 1. 排除日期行 (例如 1/9 14:30、1/9 出貨時間 等)
+        if re.match(r'^\d{1,2}/\d{1,2}', line_str):
+            continue
+            
+        # 2. 排除非生產關鍵字行
         line_lower = line_str.lower()
         if any(k in line_lower for k in ignore_keywords):
             continue
             
-        # 忽略套餐母行 (例如 【SET A】大滿貫... x 2 盒)，只統計下面的 ➥ 分件
+        # 3. 排除套餐母行 (【SET A】... x 2 盒)，只留 ➥ 分件
         if re.search(r'【\s*SET\b', line_str, re.IGNORECASE) or "盒" in line_str:
             continue
             
-        match = pattern.search(line_str)
+        match = item_pattern.match(line_str)
         if match:
             raw_name = match.group(1).strip()
             raw_name = re.sub(r'^[➥➡🏆‼️⭐️🚩🧩\s]+', '', raw_name).strip()
