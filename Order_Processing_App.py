@@ -56,7 +56,7 @@ def clean_key(name):
 PRICE_LOOKUP = {clean_key(k): (k, v) for k, v in PRICE_MAP.items()}
 
 # ==========================================
-# 2. 系統介面與運作邏輯
+# 2. 系統介面與即時運作邏輯
 # ==========================================
 st.title("📦 每日訂單即時轉化系統")
 
@@ -79,25 +79,52 @@ if raw_text.strip():
     if date_match:
         d, m = map(int, date_match.groups())
         current_date_obj = datetime(order_date.year, m, d)
+        date_prefix = f"{d}/{m}"
     else:
         current_date_obj = order_date
+        date_prefix = f"{order_date.day}/{order_date.month}"
 
-    # --- A. 處理 WhatsApp 專用排版 ---
-    clean_wa_text = re.sub(r'^"|"$', '', clean_text)
-    clean_wa_text = clean_wa_text.replace('"\n"', '\n').replace('""', '"')
-    clean_wa_text = re.sub(r'-{10,}\n?', '', clean_wa_text)
+    # --- A. 處理 WhatsApp 專用排版（保留內部原有分行及空行）---
+    t_wa = clean_text.replace('""', '"')
+    lines = t_wa.split('\n')
     
-    date_prefix = f"{current_date_obj.day}/{current_date_obj.month}"
-    formatted_lines = []
-    for line in clean_wa_text.split('\n'):
-        l_stripped = line.strip().strip('"').strip()
-        if not l_stripped:
+    formatted_blocks = []
+    current_block = []
+    
+    for line in lines:
+        cleaned_line = line.strip()
+        # 跳過 Google Sheet 複製出的獨立雙引號行
+        if cleaned_line == '"':
+            if current_block:
+                formatted_blocks.append(current_block)
+                current_block = []
             continue
-        if re.match(r'^\d{1,2}/\d{1,2}', l_stripped):
-            formatted_lines.append("-------------------------------------")
-        formatted_lines.append(l_stripped)
+            
+        # 遇上新訂單開頭（例如 "1/9 或 1/9 開頭）
+        if re.match(r'^"?\s*\d{1,2}/\d{1,2}', cleaned_line) and current_block:
+            formatted_blocks.append(current_block)
+            current_block = []
+            
+        # 清理行首行尾的多餘引號，但保留行內空格與內容
+        line_content = re.sub(r'^"|"$', '', line.rstrip())
+        current_block.append(line_content)
         
-    formatted_wa_text = f"{date_prefix} Order\n" + "\n".join(formatted_lines) + "\n-------------------------------------"
+    if current_block:
+        formatted_blocks.append(current_block)
+        
+    # 組裝最終 WhatsApp 文本
+    output_lines = [f"{date_prefix} Order"]
+    for block in formatted_blocks:
+        output_lines.append("-------------------------------------")
+        # 清理區塊開頭和結尾的多餘純空行
+        while block and not block[0].strip():
+            block.pop(0)
+        while block and not block[-1].strip():
+            block.pop()
+        output_lines.extend(block)
+    output_lines.append("-------------------------------------")
+    
+    formatted_wa_text = "\n".join(output_lines)
     
     # --- B. 嚴謹解析每行生產件數 ---
     summary = {}
@@ -108,25 +135,24 @@ if raw_text.strip():
         "朱古力牌", "蠟燭", "套餐以外", "放一盒", "總計"
     ]
     
-    # 嚴格規則：品名 (可選價格) x 數量 件/個
+    # 嚴格正則：品名 (可選價格) x 數量 件/個
     item_pattern = re.compile(r'^(?:➥\s*)?(.*?)(?:\$(\d+[\d,]*))?\s*[xX*×]\s*(\d+)\s*(?:件|個)?$')
     
     for line in clean_text.split('\n'):
-        # 清理每行前後的多餘引號與空白
         line_str = line.strip().strip('"').strip()
         if not line_str or line_str.startswith("=") or line_str.startswith("-"):
             continue
             
-        # 1. 排除日期行 (例如 1/9 14:30、1/9 出貨時間 等)
+        # 排除日期行 (例如 1/9 14:30、1/9 出貨時間 等)
         if re.match(r'^\d{1,2}/\d{1,2}', line_str):
             continue
             
-        # 2. 排除非生產關鍵字行
+        # 排除非生產關鍵字
         line_lower = line_str.lower()
         if any(k in line_lower for k in ignore_keywords):
             continue
             
-        # 3. 排除套餐母行 (【SET A】... x 2 盒)，只留 ➥ 分件
+        # 排除套餐母行 (例如 【SET A】... x 2 盒)
         if re.search(r'【\s*SET\b', line_str, re.IGNORECASE) or "盒" in line_str:
             continue
             
