@@ -9,30 +9,33 @@ from openpyxl.styles import Font, Alignment, Border, Side
 st.set_page_config(page_title="自動化訂單處理系統", layout="centered")
 
 # ==========================================
-# 1. 建立價目表字典 (標準名與價格)
+# 1. 建立價目表字典 (標準名與價格) & 別名對照
 # ==========================================
 PRICE_MAP = {
+    "比利時朱古力(60cm拿破崙)": 128,
+    "法式布甸(60cm拿破崙)": 128,
+    "朱古力布甸雙重奏(60cm拿破崙)": 188,
     "巨大化焦糖布甸撻(4.5寸)": 138,
     "巨大化焦糖布甸撻(6寸)": 278,
     "巨大化焦糖布甸撻(8寸)": 528,
     "杜拜朱古力棉花糖": 42,
     "原味牛角包": 28,
-    "(l)楊枝甘露": 62,
-    "(l)特濃芝麻": 58,
-    "(l)tiramisu": 58,
-    "(l)檸檬蛋白": 58,
-    "(l)士多啤梨吉士": 62,
+    "(L)楊枝甘露": 62,
+    "(L)特濃芝麻": 58,
+    "(L)Tiramisu": 58,
+    "(L)檸檬蛋白": 58,
+    "(L)士多啤梨吉士": 62,
     "豆腐米布甸酥": 42,
-    "香蕉lotus太妃酥": 42,
+    "香蕉Lotus太妃酥": 42,
     "提拉米蘇酥": 42,
-    "(s)楊枝甘露": 35,
-    "(s)特濃芝麻": 32,
-    "(s)tiramisu": 32,
-    "(s)檸檬蛋白": 32,
-    "(s)士多啤梨吉士": 35,
+    "(S)楊枝甘露": 35,
+    "(S)特濃芝麻": 32,
+    "(S)Tiramisu": 32,
+    "(S)檸檬蛋白": 32,
+    "(S)士多啤梨吉士": 35,
     "紅白番石榴": 36,
     "藍莓吉士": 36,
-    "士多啤梨吉士": 36, 
+    "士多啤梨吉士": 36,
     "抹茶米布甸": 36,
     "芒果小丸子": 38,
     "蜜桃冰茶": 38,
@@ -47,6 +50,9 @@ PRICE_MAP = {
     "焦糖布甸": 29,
     "蒜香芝士": 29,
     "焙茶麻糬": 29,
+    "粟米吉士": 32,
+    "香蕉太妃千層撻": 32,
+    "煙肉粟米薯仔撻": 29,
     "流心奶黃金沙麻糬": 35,
     "黑松露巴馬火腿芝士": 35,
     "特濃黑芝麻湯圓流心": 35,
@@ -55,11 +61,71 @@ PRICE_MAP = {
     "楓秋栗香": 35
 }
 
-def clean_key(name):
-    return re.sub(r'[^\w\u4e00-\u9fff\(\)]', '', name).lower()
+# 別名對應標準名稱（解決客人或套餐展開時加上「撻」、「比利時」等字眼）
+ALIAS_MAP = {
+    "焦糖布甸撻": "焦糖布甸",
+    "開心果麻糬撻": "開心果麻糬",
+    "開心果流心麻糬撻": "開心果麻糬",
+    "比利時朱古力麻糬撻": "朱古力麻糬",
+    "比利時朱古力麻糬": "朱古力麻糬",
+    "朱古力麻糬撻": "朱古力麻糬",
+    "朱古力流心麻糬撻": "朱古力麻糬",
+    "焙茶麻糬撻": "焙茶麻糬",
+    "焙茶流心麻糬撻": "焙茶麻糬",
+    "抹茶麻糬撻": "抹茶麻糬",
+    "抹茶流心麻糬撻": "抹茶麻糬",
+    "芝士麻糬撻": "芝士麻糬",
+    "流心芝士麻糬撻": "芝士麻糬",
+    "黑芝麻湯圓流心撻": "特濃黑芝麻湯圓流心",
+    "黑芝麻湯圓流心": "特濃黑芝麻湯圓流心",
+    "特濃黑芝麻湯圓流心撻": "特濃黑芝麻湯圓流心",
+    "紫菜肉鬆芋泥麻糬撻": "紫菜肉鬆芋泥麻糬",
+    "楓秋栗香撻": "楓秋栗香",
+    "栗香撻": "楓秋栗香",
+    "黑松露巴馬火腿芝士撻": "黑松露巴馬火腿芝士",
+    "雙重花生湯圓流心撻": "雙重花生湯圓流心",
+    "三重特濃開心果撻": "三重開心果",
+    "三重開心果撻": "三重開心果",
+    "杜拜朱古力脆皮流心撻": "杜拜朱古力",
+    "杜拜朱古力撻": "杜拜朱古力",
+    "粟米吉士撻": "粟米吉士",
+    "蒜香芝士撻": "蒜香芝士",
+    "巨大化焦糖布甸撻": "巨大化焦糖布甸撻(4.5寸)",
+    "4.5寸焦糖布甸撻": "巨大化焦糖布甸撻(4.5寸)",
+    "6寸焦糖布甸撻": "巨大化焦糖布甸撻(6寸)",
+    "8寸焦糖布甸撻": "巨大化焦糖布甸撻(8寸)",
+    "比利時朱古力60cm": "比利時朱古力(60cm拿破崙)",
+    "法式布甸60cm": "法式布甸(60cm拿破崙)",
+    "法式布甸拿破崙": "法式布甸(60cm拿破崙)",
+    "朱古力布甸雙重奏": "朱古力布甸雙重奏(60cm拿破崙)",
+    "經典原味牛角包": "原味牛角包",
+    "豆腐米布甸": "豆腐米布甸酥",
+    "香蕉Lotus太妃": "香蕉Lotus太妃酥",
+    "提拉米蘇": "提拉米蘇酥",
+    "楊枝甘露": "(L)楊枝甘露",
+    "大楊枝甘露": "(L)楊枝甘露",
+    "特濃芝麻": "(L)特濃芝麻",
+    "大特濃芝麻": "(L)特濃芝麻",
+    "Tiramisu": "(L)Tiramisu",
+    "提拉米蘇拿破崙": "(L)Tiramisu",
+    "檸檬蛋白": "(L)檸檬蛋白",
+    "大檸檬蛋白": "(L)檸檬蛋白",
+    "士多啤梨拿破崙": "(L)士多啤梨吉士",
+    "小楊枝甘露": "(S)楊枝甘露",
+    "小特濃芝麻": "(S)特濃芝麻",
+    "小Tiramisu": "(S)Tiramisu",
+    "小檸檬蛋白": "(S)檸檬蛋白",
+    "小士多啤梨吉士": "(S)士多啤梨吉士"
+}
 
-# 建立快速標準化對照表
+def clean_key(name):
+    return re.sub(r'[^\w\u4e00-\u9fff\(\)\.]', '', name).lower()
+
+# 建立快速標準化對照表（包含標準名及所有別名）
 PRICE_LOOKUP = {clean_key(k): (k, v) for k, v in PRICE_MAP.items()}
+for alias, std_name in ALIAS_MAP.items():
+    if std_name in PRICE_MAP:
+        PRICE_LOOKUP[clean_key(alias)] = (std_name, PRICE_MAP[std_name])
 
 # ==========================================
 # 2. 系統介面與即時運作邏輯
@@ -99,30 +165,25 @@ if raw_text.strip():
     
     for line in lines:
         cleaned_line = line.strip()
-        # 跳過 Google Sheet 複製出的獨立雙引號行
         if cleaned_line == '"':
             if current_block:
                 formatted_blocks.append(current_block)
                 current_block = []
             continue
             
-        # 遇上新訂單開頭（例如 "1/9 或 1/9 開頭）
         if re.match(r'^"?\s*\d{1,2}/\d{1,2}', cleaned_line) and current_block:
             formatted_blocks.append(current_block)
             current_block = []
             
-        # 清理行首行尾的多餘引號，但保留行內空格與內容
         line_content = re.sub(r'^"|"$', '', line.rstrip())
         current_block.append(line_content)
         
     if current_block:
         formatted_blocks.append(current_block)
         
-    # 組裝最終 WhatsApp 文本
     output_lines = [f"{date_prefix} Order"]
     for block in formatted_blocks:
         output_lines.append("-------------------------------------")
-        # 清理區塊開頭和結尾的多餘純空行
         while block and not block[0].strip():
             block.pop(0)
         while block and not block[-1].strip():
@@ -138,10 +199,9 @@ if raw_text.strip():
     ignore_keywords = [
         "出貨時間", "預計到達", "地址", "取貨人姓名", "電話", "whatsapp", 
         "取貨方式", "自取地點", "停車場費", "thank you", "插牌", "獨立包裝", 
-        "朱古力牌", "蠟燭", "套餐以外", "放一盒", "總計"
+        "朱古力牌", "蠟燭", "套餐以外", "放一盒", "總計", "指定收貨時間"
     ]
     
-    # 嚴格正則：品名 (可選價格) x 數量 件/個
     item_pattern = re.compile(r'^(?:➥\s*)?(.*?)(?:\$(\d+[\d,]*))?\s*[xX*×]\s*(\d+)\s*(?:件|個)?$')
     
     for line in clean_text.split('\n'):
@@ -149,23 +209,20 @@ if raw_text.strip():
         if not line_str or line_str.startswith("=") or line_str.startswith("-"):
             continue
             
-        # 排除日期行 (例如 1/9 14:30、1/9 出貨時間 等)
         if re.match(r'^\d{1,2}/\d{1,2}', line_str):
             continue
             
-        # 排除非生產關鍵字
         line_lower = line_str.lower()
         if any(k in line_lower for k in ignore_keywords):
             continue
             
-        # 排除套餐母行 (例如 【SET A】... x 2 盒)
         if re.search(r'【\s*SET\b', line_str, re.IGNORECASE) or "盒" in line_str:
             continue
             
         match = item_pattern.match(line_str)
         if match:
             raw_name = match.group(1).strip()
-            raw_name = re.sub(r'^[➥➡🏆‼️⭐️🚩🧩\s]+', '', raw_name).strip()
+            raw_name = re.sub(r'^[➥➡🏆‼️⭐️🚩🧩🍫🥐🈯️❓•\-\s]+', '', raw_name).strip()
             
             if not raw_name:
                 continue
@@ -202,7 +259,6 @@ if raw_text.strip():
             df.to_excel(writer, index=False, startrow=1, sheet_name=sheet_name)
             worksheet = writer.sheets[sheet_name]
             
-            # A1 日期格式
             worksheet['A1'] = f"{current_date_obj.day}/{current_date_obj.month}/{current_date_obj.year}"
             worksheet['A1'].font = Font(name="HP Simplified Jpan Light", size=11, bold=False)
             worksheet['A1'].alignment = Alignment(horizontal='left')
@@ -227,7 +283,6 @@ if raw_text.strip():
                     elif cell.column == 3 and cell.row > 1:
                         cell.alignment = Alignment(horizontal='right')
             
-            # 自動計算 A 欄寬度
             max_length = max(len(str(cell.value or '')) for cell in worksheet['A'])
             worksheet.column_dimensions['A'].width = max(max_length * 2.2, 16)
             worksheet.column_dimensions['B'].width = 12
